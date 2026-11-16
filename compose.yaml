@@ -3,7 +3,7 @@
 services:
   relay:
     build: .
-    image: relay:${TAG:-dev}
+    image: relay-relay:${TAG:-dev}
     restart: unless-stopped
     env_file: .env
     mem_limit: 2g
@@ -25,7 +25,7 @@ services:
       - traefik.http.routers.relay.tls.certresolver=letsencrypt
       - traefik.http.routers.relay.middlewares=compress@file
       - traefik.http.services.relay.loadbalancer.server.port=8788
-      # pier's app-health check (hamzatekin/box ops/app-health.sh): 2xx with this keyword, every minute.
+      # pier's app-health check (hamzatekin/pier ops/app-health.sh): 2xx with this keyword, every minute.
       - pier.health.url=https://ai.hamzatekin.dev/health
       - pier.health.keyword="ok":true
 

@@ -125,17 +125,23 @@ Keep the token in the Worker. Never send it to the browser.
 
 - **Deploys:** push to `main`. The Hetzner box checks it every minute and deploys it with
   pier (`hamzatekin/pier`), using `compose.yaml` here: build, health check, restart. Telegram
-  reports each deploy. `sudo pier relay --force` redeploys without a push, and
-  `sudo pier relay rollback` goes back one version.
+  reports each deploy, and `pier relay status` shows the live version. `sudo pier relay --force`
+  deploys the branch head now, even one that already failed. `sudo pier relay rollback` goes back
+  one version and holds until the next push or `--force`, which both deploy the branch head again.
 - **Secrets** (runtime-only, never build args): `RELAY_TOKEN` (copy in `.relay-token`, 0600) and
   `CLAUDE_CODE_OAUTH_TOKEN`, in `/srv/apps/relay/.env` on the box (root, 0600). `.env` is
-  git-ignored: this repo is public. After editing it, `sudo pier relay restart` applies it
-  in seconds, with no build.
+  git-ignored: this repo is public. Change it with `sudo pier relay env`: it opens the file in
+  `$EDITOR`, shows which names changed, then restarts the relay in seconds, with no build.
+  `sudo pier relay env --undo` puts the previous file back. After editing `.env` another way,
+  `sudo pier relay restart` applies it.
 - **Tunables** (optional env): `DEFAULT_MODEL`, `DEFAULT_EFFORT`, `MAX_CONCURRENCY` (2),
   `MAX_QUEUE` (8), `TIMEOUT_MS` (180000), plus the `CHAT_*` ones above. Memory is capped at 2 GB in `compose.yaml`.
-- **Updating Claude Code:** it's installed at build time, so run `sudo pier relay --force`,
-  which rebuilds the running version without the build cache.
+- **Updating Claude Code:** it's installed at build time, and the build cache keeps the old
+  version, even across pushes. When the live sha in `pier relay status` matches the head of
+  `main`, `sudo pier relay --force` rebuilds it with `--pull --no-cache`, which installs the
+  latest Claude Code. After a rollback or a failed deploy, `--force` deploys the head instead;
+  once that is live, run it again to rebuild.
 - **Local test build:** `docker build -t claude-relay:test .`
 - **Logs:** one line per `/v1/complete` request or chat turn (model, sizes, tokens, timing;
   never content), plus chat lifecycle lines (started, idle-expired, evicted, died, turn cap):
-  `docker logs relay-relay-1`
+  `pier relay logs` (the last 200 lines; add `-f` to follow).
