@@ -46,11 +46,11 @@ Same lockdown as `/v1/complete`.
 | 400 / 401 / 413 | bad body (empty prompt, bad JSON, tuning fields on an existing session) / no token / body too large |
 | 409 | `session busy`: a turn is already in flight on that session |
 | 410 | `session expired`: unknown, idle-killed, evicted, turn-capped or dead. Start over with the full conversation |
-| 502 | claude reported an error (session stays alive) or the process died |
+| 502 | claude reported an error (existing session stays alive; a failed first turn is discarded) or the process died |
 | 503 | `too many chat sessions`: all slots are mid-turn. Back off and retry |
 | 504 | turn timed out (session is killed) |
 
-Limits (optional env, each an integer >= 1 or the server refuses to start): `CHAT_IDLE_MS`
+Limits (optional env; numeric limits are validated at startup or the server refuses to start): `CHAT_IDLE_MS`
 (300000, kill after 5 min without a message), `CHAT_MAX_SESSIONS` (4; a new session evicts the
 least-recently-used *idle* one, never a busy one), `CHAT_TURN_TIMEOUT_MS` (90000, half of
 `/v1/complete`'s; `opus` or high `effort` turns can hit it, and a 504 ends the session),
@@ -95,7 +95,7 @@ async function chatStep(env: { CLAUDE_RELAY_TOKEN: string }, state: ChatState, m
 ## Calling it from the Worker
 
 ```bash
-wrangler secret put CLAUDE_RELAY_TOKEN   # value: cat ~/dev/claude-relay/.relay-token on the box
+wrangler secret put CLAUDE_RELAY_TOKEN   # RELAY_TOKEN from /srv/apps/relay/.env on the box
 ```
 
 ```ts
@@ -109,13 +109,16 @@ export async function askClaude(
     headers: { authorization: `Bearer ${env.CLAUDE_RELAY_TOKEN}`, "content-type": "application/json" },
     body: JSON.stringify({ prompt, ...opts }),
   })
-  const body = await res.json<{ text?: string; structured?: unknown; error?: string }>()
-  if (!res.ok) throw new Error(`claude-relay ${res.status}: ${body.error}`)
+  const raw = await res.text() // an HTML 502/504 from the proxy isn't JSON
+  let body: { text?: string; structured?: unknown; error?: string } = {}
+  try { body = JSON.parse(raw) } catch { /* keep {} */ }
+  if (!res.ok) throw new Error(`claude-relay ${res.status}: ${body.error ?? raw.slice(0, 200)}`)
   return body
 }
 
 // Streaming: forward the SSE body straight to the browser.
 // const upstream = await fetch(..., { body: JSON.stringify({ prompt, stream: true }) })
+// if (!upstream.ok) return new Response(await upstream.text(), { status: upstream.status })
 // return new Response(upstream.body, { headers: { "content-type": "text/event-stream" } })
 ```
 
@@ -134,8 +137,10 @@ Keep the token in the Worker. Never send it to the browser.
   `$EDITOR`, shows which names changed, then restarts the relay in seconds, with no build.
   `sudo pier relay env --undo` puts the previous file back. After editing `.env` another way,
   `sudo pier relay restart` applies it.
-- **Tunables** (optional env): `DEFAULT_MODEL`, `DEFAULT_EFFORT`, `MAX_CONCURRENCY` (2),
-  `MAX_QUEUE` (8), `TIMEOUT_MS` (180000), plus the `CHAT_*` ones above. Memory is capped at 2 GB in `compose.yaml`.
+- **Tunables** (optional env, validated at startup): `DEFAULT_MODEL`, `DEFAULT_EFFORT`,
+  `MAX_CONCURRENCY` (2), `MAX_QUEUE` (8, `>= 0`), `TIMEOUT_MS` (180000), plus the `CHAT_*` ones
+  above. Memory is capped at 2 GB in `compose.yaml` (shared across up to `MAX_CONCURRENCY` +
+  `CHAT_MAX_SESSIONS` Claude processes, so tune conservatively if increasing limits).
 - **Updating Claude Code:** it's installed at build time, and the build cache keeps the old
   version, even across pushes. When the live sha in `pier relay status` matches the head of
   `main`, `sudo pier relay --force` rebuilds it with `--pull --no-cache`, which installs the

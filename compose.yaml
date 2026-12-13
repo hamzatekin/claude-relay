@@ -4,6 +4,7 @@ services:
   relay:
     build: .
     image: relay-relay:${TAG:-dev}
+    init: true
     restart: unless-stopped
     env_file: .env
     mem_limit: 2g

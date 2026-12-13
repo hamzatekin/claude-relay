@@ -4,9 +4,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && npm install -g @anthropic-ai/claude-code \
- && npm cache clean --force \
- && mkdir -p /work \
- && chown node:node /work
+ && npm cache clean --force
 COPY server.ts /app/server.ts
 USER node
 WORKDIR /app
