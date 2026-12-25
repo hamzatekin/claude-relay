@@ -141,11 +141,15 @@ Keep the token in the Worker. Never send it to the browser.
   `MAX_CONCURRENCY` (2), `MAX_QUEUE` (8, `>= 0`), `TIMEOUT_MS` (180000), plus the `CHAT_*` ones
   above. Memory is capped at 2 GB in `compose.yaml` (shared across up to `MAX_CONCURRENCY` +
   `CHAT_MAX_SESSIONS` Claude processes, so tune conservatively if increasing limits).
-- **Updating Claude Code:** it's installed at build time, and the build cache keeps the old
-  version, even across pushes. When the live sha in `pier relay status` matches the head of
-  `main`, `sudo pier relay --force` rebuilds it with `--pull --no-cache`, which installs the
-  latest Claude Code. After a rollback or a failed deploy, `--force` deploys the head instead;
-  once that is live, run it again to rebuild.
+- **Updating Claude Code:** the version is pinned in the `Dockerfile` (`CLAUDE_CODE_VERSION`).
+  To upgrade, change the number and push; the deploy installs it. Before pushing, build the
+  image locally and send it one `/v1/complete` and one `/v1/chat` request: the relay passes
+  `--max-turns` on every call, and `claude --help` stopped listing that flag in 2.1.358 (it
+  still works there). If a version drops it, every request returns 502.
+- **Updating the base image:** when the live sha in `pier relay status` matches the head of
+  `main`, `sudo pier relay --force` rebuilds with `--pull --no-cache`, which picks up the newer
+  `node:24-slim` and Debian packages. After a rollback or a failed deploy, `--force` deploys the
+  head instead; once that is live, run it again to rebuild.
 - **Local test build:** `docker build -t claude-relay:test .`
 - **Logs:** one line per `/v1/complete` request or chat turn (model, sizes, tokens, timing;
   never content), plus chat lifecycle lines (started, idle-expired, evicted, died, turn cap):
